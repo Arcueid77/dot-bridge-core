@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import {attachmentRange,checkRangeResult,excerpt} from '../channels/attachment-range.js';
+import {attachmentRange,checkRangeResult,excerpt,rangeContract} from '../channels/attachment-range.js';
 import {createDocumentReader} from '../channels/document-process.js';
 import {createAudioTranscriber} from '../audio/transcription.js';
 import {decodeSilkWindow} from '../audio/silk.js';
@@ -19,6 +19,16 @@ const project=(range,result,kind='file')=>{
   const value={kind,...result};
   return checkRangeResult(range,value,[{type:'text',text:JSON.stringify(value)}]);
 };
+
+test('catalog only offers ranges for supported sources',()=>{
+  const file=rangeContract(['image','file']);
+  assert.deepEqual(Object.keys(file.fields),['text_offset','text_limit','page','page_count']);
+  assert.equal(file.output.next.properties.start_ms,undefined);
+  assert.doesNotMatch(file.hint,/start_ms/);
+  const audio=rangeContract(['audio']);
+  assert.equal(audio.fields.page,undefined);assert.doesNotMatch(audio.hint,/page_count/);
+  assert.deepEqual(rangeContract(['image']),{fields:{},output:{},hint:''});
+});
 
 test('ranges reject malformed or incompatible inputs and untrusted continuation hints',()=>{
   for(const args of [{text_limit:1},{page:0},{page_count:31},{start_ms:-1},{duration_ms:999},

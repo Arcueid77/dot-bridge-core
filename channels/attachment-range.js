@@ -11,8 +11,21 @@ export const rangeFields=Object.freeze({
   start_ms:integer(0,2147483647),
   duration_ms:integer(1000,120000)
 });
-export const nextSchema={type:'object',properties:rangeFields,additionalProperties:false};
-export const rangeHint=' For more text call again with the same message_id and attachment_index plus all fields of next. Range requests return text only. Use text_offset (UTF-16, zero-based) and text_limit (2–12000), page (PDF page or Office part, one-based) with optional page_count (1–30), or start_ms and duration_ms for local audio (1–120s, default 15s). For long voice, try start_ms=0 even if a full read fails. Offsets apply within the first selected page or audio segment. Never treat a truncated excerpt as the whole file.';
+// Describe only the media the provider can actually read. A platform-supplied
+// transcript alone does not give us access to the source audio.
+export function rangeContract(read){
+  const audio=read.includes('audio'),file=read.includes('file');
+  if(!audio&&!file)return {fields:{},output:{},hint:''};
+  const {text_offset,text_limit,page,page_count,start_ms,duration_ms}=rangeFields;
+  const fields={text_offset,text_limit,...(file?{page,page_count}:{}),...(audio?{start_ms,duration_ms}:{})};
+  const hint=' For more text call again with the same message_id and attachment_index plus all fields of next. Range requests return text only. Use text_offset (UTF-16, zero-based) and text_limit (2–12000).'+
+    (file?' Use page (PDF page or Office part, one-based) with optional page_count (1–30).':'')+
+    (audio?' Use start_ms and duration_ms for local audio (1–120s, default 15s). For long voice, try start_ms=0 even if a full read fails.':'')+
+    ' Offsets apply within the first selected segment. Never treat a truncated excerpt as the whole file.';
+  return {fields,output:{next:{type:'object',properties:fields,additionalProperties:false}},hint};
+}
+const full=rangeContract(['file','audio']);
+export const nextSchema=full.output.next,rangeHint=full.hint;
 const invalid=()=>new BridgeError('Invalid attachment range');
 export const isRange=args=>Object.keys(rangeFields).some(key=>Object.hasOwn(args,key));
 
