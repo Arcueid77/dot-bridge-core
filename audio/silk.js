@@ -1,4 +1,6 @@
 import {Worker} from 'node:worker_threads';
+import {pcm16Wave} from './wav.js';
+import {attachmentRange} from '../channels/attachment-range.js';
 
 const LIMIT=8*1024*1024;
 const unavailable=()=>new Error('SILK audio conversion unavailable');
@@ -47,3 +49,38 @@ function createCodec(mode,decoderUrl,{WorkerClass=Worker,timeoutMs=10000}={}) {
 }
 export const createSilkDecoder=(url,options)=>createCodec('decode',url,options);
 export const createSilkEncoder=(url,options)=>createCodec('encode',url,options);
+
+// Tencent SILK packets represent 20 ms each. Keep a short decoder warm-up
+// before the requested sample and never expand a whole long clip to PCM.
+export async function decodeSilkWindow(input,range,decode){
+  const {start_ms:start=0,duration_ms:requested=15000}=attachmentRange(range,'audio');
+  const duration=Math.min(requested,100000); // 24 kHz mono WAV must fit 5 MiB
+  if(!Buffer.isBuffer(input)||!input.length||input.length>LIMIT)throw unavailable();
+  const data=input.toString('ascii',0,6)==='#!AMR\n'?input.subarray(6):input;
+  const marker=data[0]===2?1:0,header=marker+9;
+  if(data.toString('ascii',marker,header)!=='#!SILK_V3')throw unavailable();
+  const first=Math.max(0,Math.floor(start/20)-5),last=Math.ceil((start+duration)/20);
+  let from,to,pos=header,frames=0;
+  while(pos<data.length){
+    if(pos+2>data.length)throw unavailable();
+    const size=data.readUInt16LE(pos);
+    if(size===65535&&pos+2===data.length)break;
+    if(size===65535||pos+2+size>data.length)throw unavailable();
+    if(frames===first)from=pos;
+    pos+=size+2;
+    if(++frames===last)to=pos;
+  }
+  if(from===undefined||start>=frames*20)throw unavailable();
+  const selected=Buffer.concat([data.subarray(0,header),data.subarray(from,to??pos)]);
+  let wav;
+  try{
+    wav=await decode(selected);
+    const info=validatePcmWav(wav);
+    if(info.sampleRate!==24000)throw unavailable();
+    const begin=info.offset+(start-first*20)*48;
+    const end=begin+Math.min(duration,frames*20-start)*48;
+    if(end>info.offset+info.length)throw unavailable();
+    return {bytes:pcm16Wave(wav.subarray(begin,end),24000),
+      decodedWindow:{duration,more:start+duration<frames*20}};
+  }finally{selected.fill(0);wav?.fill(0);}
+}

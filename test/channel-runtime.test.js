@@ -315,6 +315,17 @@ test('text file excerpts report truncation across the router while retaining the
  assert.equal(result.structuredContent.extraction_status,'truncated');assert.equal(result.structuredContent.extracted_text,'a'.repeat(11999));
  const projected=createChannelAdapter(mediaChannel).projectToolResult({name:'get_fixture_attachment',arguments:{message_id:id,attachment_index:0}},result,true);
  assert.equal(projected[RICH_TOOL_RESULT],true);assert.equal(Buffer.from(projected.content[1].resource.blob,'base64').toString(),source);
+ const adapter=createChannelAdapter(mediaChannel),name='get_fixture_attachment';
+ assert.deepEqual(projected.value.next,{text_offset:11999});
+ const args={message_id:id,attachment_index:0,...projected.value.next};
+ const follow=toolResult(await service.call(name,args));
+ assert.equal(follow.content.length,1);
+ const tail=adapter.projectToolResult({name,arguments:args},follow,true);
+ assert.equal(tail.extraction_status,'complete');assert.equal(tail.next,undefined);
+ assert.equal(projected.value.extracted_text+tail.extracted_text,source);
+ assert.throws(()=>adapter.projectToolResult({name,arguments:args},result,true));
+ assert.throws(()=>service.call(name,{...args,start_ms:0}));
+ assert.throws(()=>service.call(name,{...args,text_limit:12001}));
 });
 
 test('binary attachment and a large single media reply cross the authenticated router without leaking private refs',async t=>{

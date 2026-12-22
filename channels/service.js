@@ -1,3 +1,4 @@
+import {attachmentRange,isRange} from './attachment-range.js';
 import {randomBytes,timingSafeEqual} from 'node:crypto';
 import {BridgeError,object,toolResult,OWNER,VERSION} from '../router/common.js';
 import {validateEventCall,boundedString,callbackUrl} from '../router/live-contract.js';
@@ -194,7 +195,7 @@ export class ChannelService{
    const row = this.store.message(id);
    return {message_id: id, status: this.experience.get(this.queue.anchor(id)).streamState === 'uncertain' ? 'uncertain' : this.queue.status(row)};
  }
- withAttachment(row,index,consume,{forReply=false}={}){
+ withAttachment(row,index,consume,{forReply=false,range}={}){
   if(this.reads.size)throw new BridgeError('An attachment is already being read',{status:429,code:-32013});
   const attachment=row.message.attachments[index];
   if(!attachment||!this.media.read.includes(attachment.kind))throw new BridgeError('This attachment type is not available');
@@ -202,25 +203,27 @@ export class ChannelService{
    let bytes;
    const authorize=()=>{if(this.closed)throw denied();this.authorized(this.store.message(row.id));};
    try{
-    authorize();const start=Date.now(),result=await this.provider.readAttachment({message:row.message,attachmentIndex:index,...(forReply?{forReply:true}:{})});bytes=result?.data;authorize();
+    authorize();const start=Date.now(),result=await this.provider.readAttachment({message:row.message,attachmentIndex:index,...(range&&attachment.kind==='audio'?{range}:{}),...(forReply?{forReply:true}:{})});bytes=result?.data;authorize();
     const mime=mediaMime(result?.mimeType),name=mediaName(result?.name??attachment.name??'attachment');
     validateMedia({type:attachment.kind,data:bytes,mimeType:mime,name});
-    const value=await consume({bytes,mime,name,attachment,authorize,deadline:start+40000});authorize();return value;
+    const value=await consume({bytes,mime,name,attachment,authorize,decodedWindow:result.decodedWindow,deadline:start+40000});authorize();return value;
    }catch(error){if(error instanceof BridgeError)throw error;throw new BridgeError('Attachment unavailable; no URL or provider error is exposed',{status:502,code:-32030});}
    finally{bytes?.fill?.(0);}
   })();this.reads.add(task);task.then(()=>this.reads.delete(task),()=>this.reads.delete(task));return task;
  }
- readAttachment(row,index){
-  return this.withAttachment(row,index,async({bytes,mime,name,attachment,authorize,deadline})=>{
+ readAttachment(row,index,args={}){
+  const range=attachmentRange(args,row.message.attachments[index]?.kind);
+  return this.withAttachment(row,index,async({bytes,mime,name,attachment,authorize,deadline,decodedWindow})=>{
    let extraction={extraction_status:'not_requested'};
-   if(attachment.kind==='audio')extraction=await this.transcribe(bytes,{authorize,deadline});
-   else if(attachment.kind==='file')extraction=await this.documentReader(bytes,{mimeType:mime,authorize,deadline});
+   if(attachment.kind==='audio')extraction=await this.transcribe(bytes,{authorize,deadline,range,decodedWindow});
+   else if(attachment.kind==='file')extraction=await this.documentReader(bytes,{mimeType:mime,authorize,deadline,range});
    authorize();
    const text=typeof extraction?.extracted_text==='string'?extraction.extracted_text:undefined;
    if(text!==undefined)boundedString(text,12000,{multiline:true});
    const status=text?(extraction.extraction_status==='truncated'?'truncated':'complete'):['audio','file'].includes(attachment.kind)?'unsupported':'not_requested';
-   return attachmentResult({message_id:row.id,attachment_index:index,kind:attachment.kind,name,mime_type:mime,size:bytes.length,extraction_status:status,...(text?{extracted_text:text}:{})},bytes);
-  });
+   const value={message_id:row.id,attachment_index:index,kind:attachment.kind,name,mime_type:mime,size:bytes.length,extraction_status:status,...(text?{extracted_text:text}:{}),...(extraction?.next?{next:extraction.next}:{})};
+   return isRange(range)?value:attachmentResult(value,bytes);
+  },{range});
  }
  replyAttachment(row,args){
   const attachment=row.message.attachments[args.attachment_index],type=args.type??attachment?.kind;
@@ -261,7 +264,7 @@ export class ChannelService{
   // Processing feedback is not a final send; existing task prechecks rely on
   // this delivery state to decide whether they still owe the source one reply.
   if(name===`get_${this.config.channel.id}_reply_status`)return this.replyStatus(row.id);
-  if(name===`get_${this.config.channel.id}_attachment`)return this.readAttachment(row,args.attachment_index);
+  if(name===`get_${this.config.channel.id}_attachment`)return this.readAttachment(row,args.attachment_index,args);
   if(name===`reply_${this.config.channel.id}_attachment`)return this.replyAttachment(row,args);
   if(name===`reply_to_${this.config.channel.id}`&&args.delivery_mode==='file'){
    const bytes=Buffer.from(args.text,'utf8');

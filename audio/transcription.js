@@ -2,9 +2,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
 import {setPriority} from 'node:os';
+import {attachmentRange,excerpt} from '../channels/attachment-range.js';
 import {pcm16Wave} from './wav.js';
 
-const INPUT_LIMIT=8*1024*1024, PCM_LIMIT=16000*2*120, TEXT_LIMIT=12000;
+const INPUT_LIMIT=8*1024*1024, BYTES_PER_MS=32, TEXT_LIMIT=12000, DEFAULT_WINDOW=15000;
 const unavailable=()=>({extraction_status:'unsupported'});
 
 function trustedFile(file){
@@ -61,27 +62,52 @@ function run(command,args,input,{limit,timeout,fd,guard}){
 // programs, model paths, subprocess options, files, or network destinations.
 export function createAudioTranscriber({env=process.env,platform=process.platform,validate=runtime,lock=lockFile,execute=run}={}){
   let active=false;
-  return async(bytes,{authorize=()=>{},deadline=Date.now()+35000}={})=>{
+  return async(bytes,{authorize=()=>{},deadline=Date.now()+35000,range={},decodedWindow}={})=>{
     authorize();
     if(env.DOT_BRIDGE_AUDIO_TRANSCRIPTION!=='local-whisper'||platform!=='linux'||active)return unavailable();
     if(!Buffer.isBuffer(bytes)||!bytes.length||bytes.length>INPUT_LIMIT)return unavailable();
+    range=attachmentRange(range,'audio');
+    const timed=range.start_ms!==undefined||range.duration_ms!==undefined;
+    const start=range.start_ms??0;
+    let duration=decodedWindow?.duration??range.duration_ms??(timed?DEFAULT_WINDOW:120000);
+    if(!Number.isSafeInteger(duration)||duration<1000||duration>120000)return unavailable();
+    const limit=(duration+1)*BYTES_PER_MS;
     let pcm,wav,output,guard;active=true;
     try{
       const tools=validate(env);guard=lock(env);authorize();
       const budget=max=>{const remaining=Math.min(max,deadline-Date.now());if(remaining<1000)throw Error();return remaining;};
-      pcm=await execute(tools.prlimit,['--as=536870912','--cpu=6','--core=0','--fsize=0','--',tools.ffmpeg,'-nostdin','-hide_banner','-loglevel','error','-protocol_whitelist','pipe','-i','pipe:0','-t','121','-vn','-map_metadata','-1','-threads','1','-ar','16000','-ac','1','-c:a','pcm_s16le','-f','s16le','pipe:1'],bytes,{limit:PCM_LIMIT+32000,timeout:budget(6000),guard:tools.guard});
-      if(!pcm.length||pcm.length>PCM_LIMIT||pcm.length%2)throw Error();
+      // Output seeking works on a pipe. One extra millisecond distinguishes
+      // an exact boundary from a segment with more audio after it.
+      const seconds=ms=>(ms/1000).toFixed(3);
+      const seek=decodedWindow?0:start;
+      pcm=await execute(tools.prlimit,['--as=536870912','--cpu=6','--core=0','--fsize=0','--',tools.ffmpeg,
+        '-nostdin','-hide_banner','-loglevel','error','-protocol_whitelist','pipe','-i','pipe:0',
+        '-ss',seconds(seek),'-t',seconds(duration+1),'-vn','-map_metadata','-1','-threads','1',
+        '-ar','16000','-ac','1','-c:a','pcm_s16le','-f','s16le','pipe:1'],bytes,{limit,timeout:budget(6000),guard:tools.guard});
+      if(!pcm.length||pcm.length>limit||pcm.length%2)throw Error();
+      const more=decodedWindow?.more===true||pcm.length>duration*BYTES_PER_MS;
+      if(!timed&&more)duration=DEFAULT_WINDOW;
+      const chunk=pcm.subarray(0,duration*BYTES_PER_MS);
+      const cursor={start_ms:start+duration,duration_ms:duration,...(range.text_limit?{text_limit:range.text_limit}:{})};
+      const silent=()=>({...unavailable(),...(more?{next:cursor}:{})});
+      authorize();
       // Avoid transcribing digital silence into a hallucinated sentence.
-      let energy=0;for(let i=0;i<pcm.length;i+=2){const sample=pcm.readInt16LE(i);energy+=sample*sample;}
-      if(Math.sqrt(energy/(pcm.length/2))<10)return unavailable();
-      wav=pcm16Wave(pcm);authorize();
+      let energy=0;for(let i=0;i<chunk.length;i+=2){const sample=chunk.readInt16LE(i);energy+=sample*sample;}
+      if(Math.sqrt(energy/(chunk.length/2))<10)return silent();
+      wav=pcm16Wave(chunk);authorize();
       // An explicit unused output basename keeps the CLI's stdout transcript
       // callback enabled for stdin input; no output-file format is requested.
-      output=await execute(tools.flock,['--no-fork','--nonblock','/proc/self/fd/3',tools.prlimit,'--as=1610612736','--cpu=28','--core=0','--fsize=0','--',tools.binary,'--model',tools.model,'--file','-','--output-file','/dev/null','--language','auto','--threads','1','--no-prints','--no-timestamps'],wav,{limit:TEXT_LIMIT*4,timeout:budget(28000),fd:guard.fd,guard:tools.guard});
+      output=await execute(tools.flock,['--no-fork','--nonblock','/proc/self/fd/3',tools.prlimit,'--as=1610612736','--cpu=28','--core=0','--fsize=0','--',tools.binary,'--model',tools.model,'--file','-','--output-file','/dev/null','--language','auto','--threads','1','--no-prints','--no-timestamps'],wav,{limit:256*1024,timeout:budget(28000),fd:guard.fd,guard:tools.guard});
       authorize();
       const text=new TextDecoder('utf-8',{fatal:true}).decode(output).trim();
-      if(!text||text.length>TEXT_LIMIT||/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]|\p{Surrogate}/u.test(text))return unavailable();
-      return {extracted_text:text,extraction_status:'complete'};
+      if(!text)return silent();
+      if(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]|\p{Surrogate}/u.test(text))return unavailable();
+      const result=excerpt(text,{...range,start_ms:start,duration_ms:duration},TEXT_LIMIT);
+      if(more&&!result.next&&result.extracted_text){
+        result.extraction_status='truncated';
+        result.next=cursor;
+      }
+      return result;
     }catch(error){if(error?.code===-32012)throw error;return unavailable();}
     finally{pcm?.fill(0);wav?.fill(0);output?.fill(0);try{guard?.close();}finally{active=false;}}
   };

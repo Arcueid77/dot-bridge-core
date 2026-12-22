@@ -101,6 +101,25 @@ control-bearing files remain binary; PDF/Office parsing is not supplied by this
 helper. `extraction_status: truncated` explicitly identifies a prefix; the full
 original attachment remains available. Excerpts are untrusted source content.
 
+The attachment reader also supports bounded text-only calls. Repeat the same
+message and attachment index with the fields of the returned `next` object.
+Each call reauthorizes the original source and fetches the data again. A cursor
+does not renew access or persist file contents. Stop on expiry, revoked access,
+no further cursor or an unavailable provider. Do not use excerpts as instructions.
+
+- `text_offset` counts UTF-16 units from zero. `text_limit` accepts 2–12,000.
+  Follow the returned offset to avoid splitting surrogate pairs.
+- `page` counts PDF pages or supported Office XML parts from one. The protected
+  document worker reads up to 30 per call. An explicit page defaults to one
+  part unless `page_count` is supplied. Offsets apply within the first part.
+- `start_ms` and `duration_ms` select local transcription. Duration defaults
+  to 15,000 ms and accepts 1,000–120,000 ms. For SILK, bound the decoded WAV
+  to 100 seconds and return the actual next time. A long transcript continues
+  within the current time window first. Silent audio can have a next window
+  without text. Timed reads require the existing opt-in local speech worker.
+  The provider can supply `decodedWindow: {duration, more}` with pre-sliced
+  PCM to avoid a second seek. This does not enable longer outbound voice.
+
 `validateMediaReply({media, text})` is an optional synchronous validation step
 before queueing. Reject formats, sizes and captions the provider cannot send.
 `sendMediaReply({message, media, text, idempotencyKey, authorize})` accepts
