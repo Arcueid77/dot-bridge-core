@@ -77,4 +77,5 @@ try:
         result["status"] = "unsupported"
 except Exception:
     result = {"status": "unsupported", "text": ""}
-sys.stdout.write(json.dumps(result, ensure_ascii=False))
+# The Node reader always decodes this pipe as UTF-8, regardless of the OS locale.
+sys.stdout.buffer.write(json.dumps(result, ensure_ascii=False).encode("utf-8"))

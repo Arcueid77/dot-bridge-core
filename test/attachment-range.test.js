@@ -76,6 +76,12 @@ test('isolated Office reader resumes in a 31k XML part and beyond part 30',{skip
     all+=result.extracted_text;range=result.next;
   }
   assert.equal(all,'a'.repeat(11999)+'🙂'+'z'.repeat(19000));
+  // Simulate a Windows process whose text stdout cannot represent emoji.
+  const legacy=createDocumentReader({trusted:p=>p,execute:async(_,args,input)=>run([
+    '-I','-B','-c',"import runpy,sys;sys.stdout.reconfigure(encoding='cp1252');sys.argv=sys.argv[1:];runpy.run_path(sys.argv[0])",
+    ...args.slice(2)],input)});
+  const resumed=await legacy(zip,{range:{page:1,text_offset:11999,text_limit:3}});
+  assert.equal(resumed.extracted_text,'🙂z');
   assert.deepEqual(range,{page:2,page_count:1});
   const block=await read(zip,{range:{page:2,page_count:30}});
   assert.deepEqual(block.next,{page:32,page_count:30});

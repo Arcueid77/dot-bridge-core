@@ -58,8 +58,10 @@ let certDir, goodIdentity, wrongIdentity, localProxyIdentity;
 function certificate(name, san, kind='DNS') {
   const keyPath = join(certDir, `${name}.key.pem`);
   const certPath = join(certDir, `${name}.cert.pem`);
+  // Keep the common name identical for the SAN tests. Distinct subjects also
+  // separate these self-signed issuers when OpenSSL omits key identifiers.
   execFileSync('openssl', ['req','-x509','-newkey','rsa:2048','-nodes','-days','1',
-    '-subj', `/CN=${HOST}`, '-addext', `subjectAltName=${kind}:${san}`,
+    '-subj', `/CN=${HOST}/OU=${name}`, '-addext', `subjectAltName=${kind}:${san}`,
     '-keyout', keyPath, '-out', certPath], {stdio:'ignore'});
   return {key:readFileSync(keyPath), cert:readFileSync(certPath), certPath};
 }
