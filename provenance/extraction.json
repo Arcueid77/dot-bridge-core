@@ -97,8 +97,9 @@
     },
     {
       "file": "packages/dot-bridge-transport/test/native-proxy.test.js",
-      "sha256": "22589066cff2f90a55f145d8de54bb35573b76b63b1bc0890f9af942b0cfff1e",
-      "adaptation": null
+      "sha256": "1e82fe7fdf99810da37eaca570ecf9dae3b319e25cc2f1f9f85cb82cc975705f",
+      "adaptation": "Distinguish the self-signed test issuers by OU for OpenSSL configurations without key identifiers. Retain hostname and SAN verification.",
+      "source_sha256": "22589066cff2f90a55f145d8de54bb35573b76b63b1bc0890f9af942b0cfff1e"
     },
     {
       "file": "packages/dot-bridge-transport/test/network-safety.test.js",
