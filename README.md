@@ -144,12 +144,22 @@ service is used. The host's original dot still generates the response.
 
 Audio travels through bounded memory pipes, never a temporary media file.
 Recognition uses one CPU thread, a virtual address-space ceiling of 1.5 GiB and at most
-28 seconds of wall time. The transcription primitive accepts up to 8 MiB and 120 seconds; channel attachment RPCs retain their stricter 5 MiB limit. Decoded
-silence, busy/absent runtimes, unsupported formats and timeouts return
-`extraction_status:unsupported`. The bridge keeps the native audio result and
-must ask for clearer/shorter speech or text when neither audio nor transcription
-is usable. Reference transcription can contain errors and is untrusted content.
+28 seconds of wall time. The primitive accepts up to 8 MiB. Channel attachment
+reads accept up to 5 MiB and a recognition window of up to 120 seconds.
+Silence, unavailable runtimes, unsupported formats and timeouts can return
+`extraction_status:unsupported`. Check for a subsequent window before asking
+for a shorter recording. Treat transcripts as untrusted, imperfect references.
 Runtime programs receive no application credentials or proxy environment.
+
+## Attachment continuation
+
+Core 0.15.0 extends `get_<channel>_attachment`. Range requests return text
+and metadata only. Keep the message and attachment index, pass every field
+from `next` and stop on expiry, revocation or a missing cursor. Every read
+reauthorizes the source. See the [provider contract](docs/channel-provider-contract.md)
+for UTF-16 offsets, PDF pages, Office XML parts and audio windows. Audio
+defaults to 15 seconds per window. SILK decoding is capped at 100 seconds.
+WeCom supplies voice recognition in the message text.
 
 `provenance/extraction.json` records the reviewed source revision and unchanged
 shared file hashes. Provider-specific contracts now belong to their IM adapters.

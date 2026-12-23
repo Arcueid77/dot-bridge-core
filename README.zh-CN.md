@@ -1,5 +1,9 @@
 # dot-bridge-core
 
+[简体中文](README.zh-CN.md) · [English](README.md)
+
+已有 dot 桥的唯一共享实现，要求 Node.js >=24.15 且 <25。包中不含模型 API、平台 SDK、生产凭据、数据库或 Tunnel key。部署通过固定版本包使用，无需单独克隆此仓库。
+
 ## 任务、队列与本地语音
 
 长任务可通过 `begin_<channel>_task` 建立记录、`save_<channel>_task_result` 保存完整文字结果，并用任务查询工具读取。超过被动回复期限后，本人可通过 `/tasks` 和 `/result <编号>` 主动查询，保留时间沿用来源消息规则。明确被平台拒绝的一次性主动发送，可用 `retry_<channel>_outbound`、当前版本与 `confirm=true` 手动重试；结果不明的发送保留 uncertain。
@@ -9,10 +13,6 @@
 Linux 可配置 `DOT_BRIDGE_SPEECH_SYNTHESIS=local-espeak`、`DOT_BRIDGE_SPEECH_VOICE=zh`，复用受保护音频 guard 与共享锁。管理员安装 `/usr/bin/espeak-ng`、FFmpeg、prlimit、flock。`check_<channel>_speech` 返回实际本地准备状态，`reply_<channel>_speech` 接收最多 2000 字符、120 秒的回答并保存完整文字。QQ／微信使用原生语音，飞书／Telegram 使用 Opus，Discord 可启用原生语音附件，LINE 使用最长 60 秒的 M4A，钉钉／企微以 WAV 文件交付。媒体配置按渠道核对。
 
 鉴权后的本机 `/runtime` 返回运行源码 SHA、版本及工具和事件目录指纹。Git 源码归档展开 `source-revision.txt`，组件包携带该来源文件。管理端核对运行与安装目录，原 dot 已加载的插件目录另在原插件中刷新。
-
-[简体中文](README.zh-CN.md) · [English](README.md)
-
-已有 dot 桥的唯一共享实现，要求 Node.js >=24.15 且 <25。包中不含模型 API、平台 SDK、生产凭据、数据库或 Tunnel key。部署通过固定版本包使用，无需单独克隆此仓库。
 
 ## 提供的能力
 
@@ -77,9 +77,15 @@ DOT_BRIDGE_WHISPER_MODEL=/protected/runtime/ggml-base.bin
 DOT_BRIDGE_AUDIO_GUARD=/protected/runtime/no-core-dump.so
 ```
 
-保护程序、模型及父目录的属主和权限。`audio/no-core-dump.c` 构建的 guard 使子进程不可转储；共享私有锁目录配合 flock 串行识别。通道附件仍限 5 MiB、语音最多两分钟。运行资源不足、格式不可用或超时会返回提取状态，原件保持可用。
+检查程序、模型和父目录的属主及权限。由 `audio/no-core-dump.c` 构建的 guard 禁止子进程转储，私有锁目录和 flock 让本地识别串行执行。渠道附件仍限 5 MiB。单次转写最多 120 秒，静音或超时可能返回 `unsupported`。
 
-Windows 的私有文件检查需要已安装的 Python，可用 `DOT_BRIDGE_PYTHON` 指定绝对路径。Linux／Windows 是当前验证目标；macOS 尚未验证，欢迎试用并反馈。
+Windows 的私有文件检查需要本机 NTFS 和 Python 3.10 或更高版本，可用 `DOT_BRIDGE_PYTHON` 指定绝对路径。Linux／Windows 是当前验证目标；macOS 尚未验证，欢迎试用并反馈。
+
+## 附件续读
+
+core 0.15.0 在现有 `get_<channel>_attachment` 中增加范围参数。一般读取可返回原件，指定范围只返回文字和元数据。沿用原消息、附件序号和 `next` 的全部字段，每次都重新检查授权。没有 `next`、访问到期或权限撤销时停止。
+
+文本按 UTF-16 偏移，PDF 按页，Office 按 XML 部件。音频默认每段 15 秒，SILK 每段最多解码 100 秒。企微语音直接读取消息里的平台转写。字段、上限和静音处理见[适配器接口](docs/channel-provider-contract.md)。
 
 ## 开发与版本维护
 

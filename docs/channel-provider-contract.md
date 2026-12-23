@@ -101,7 +101,8 @@ control-bearing files remain binary; PDF/Office parsing is not supplied by this
 helper. `extraction_status: truncated` explicitly identifies a prefix; the full
 original attachment remains available. Excerpts are untrusted source content.
 
-The attachment reader also supports bounded text-only calls. Repeat the same
+The attachment reader also supports bounded text-only calls. WeCom supplies
+voice transcripts in the message body. Timed reads require raw audio. Repeat the same
 message and attachment index with the fields of the returned `next` object.
 Each call reauthorizes the original source and fetches the data again. A cursor
 does not renew access or persist file contents. Stop on expiry, revoked access,
@@ -218,7 +219,8 @@ history means no usable stored record; it does not establish whether a request
 arrived, and cannot reconstruct old failures. Never retain callback paths, signing keys, identity or provider
 exception text. Generic channels use `CALLBACK_HOSTS`; legacy QQ/Lark still use
 `MCP_CALLBACK_ALLOWED_HOSTS`. An incorrect-only alias is rejected explicitly.
-# Owner proactive text and saved reminders
+
+## Owner proactive text and saved reminders
 
 The optional `sendOwnerMessage({text,idempotencyKey,authorize})` provider method
 sends to the credential-bound owner private chat, without a source message,
@@ -229,8 +231,8 @@ Only the original live standard Tunnel mode may enable `DOT_BRIDGE_OUTBOUND=owne
 The default is disabled. Provider enrollment factories must not expose this method.
 
 `channels/outbound.js` owns the closed MCP schemas, encrypted durable queue,
-calendar recurrence, CAS editing, cancellation, bounded execution and restart
-recovery. Each backend uses its existing private SQLite connection and encryption
+daily, weekly, weekday and fixed-interval recurrence, versioned edits, pause,
+resume, cancellation, bounded execution and restart recovery. Each backend uses its existing private SQLite connection and encryption
 key; no separate account, database, callback or model API is provisioned.
 Native legacy backends bind the same engine to their existing vault, rather than
 forking this implementation. An in-flight send on restart becomes uncertain;
@@ -249,10 +251,12 @@ future model-generated work requires an actual saved task on the original dot.
 
 An adapter may throw `OutboundRejection` with a fixed permission, quota, or generic
 rejection reason only after an explicit provider rejection. Core persists a
-`rejected` result, pauses recurring work, and never retries it. Ambiguous responses,
-5xx, timeouts, and arbitrary exceptions remain `uncertain`; no provider text or
-trace ID is stored in these status fields. Rejected work remains inspectable and
-cancellable, and its terminal text follows the seven-day retention policy.
+`rejected` result and pauses recurring work. After explicit owner confirmation,
+`retry_<channel>_outbound` can retry a rejected one-time send with its
+`outbound_id`, current `expected_revision` and `confirm=true`. Recurring work
+uses the schedule edit and resume flow. Ambiguous responses, 5xx, timeouts
+and arbitrary exceptions remain `uncertain` and cannot be retried. The engine
+stores only sanitized reasons and keeps terminal text for seven days.
 
 
 ## Optional shared interaction hooks

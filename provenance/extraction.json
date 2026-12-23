@@ -15,8 +15,8 @@
     },
     {
       "file": "packages/dot-bridge-platform/README.md",
-      "sha256": "a9074eab4f329dbb67cd40ecebfbccd792c343da07303fd71bbce0e412e44087",
-      "adaptation": "Document canonical package consumption and add a Chinese reference summary; runtime source unchanged.",
+      "sha256": "e37e8604a2e7658392490b9e2ea69e0c5636992b00b61b93c1b0ef77522fabbf",
+      "adaptation": "Document the canonical package, Chinese guidance and the separate core and QQ test locations.",
       "source_sha256": "0ccb321100251c6695df0056fcf5ba731d0db045adfbece665f7c686921af9b5"
     },
     {

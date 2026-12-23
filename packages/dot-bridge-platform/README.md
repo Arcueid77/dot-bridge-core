@@ -70,11 +70,18 @@ without installing software or granting symlink privilege. RMB16 lacks native
 file-symlink creation privilege; these results must not be described as actual
 file-symlink fixtures.
 
+Run these checks from the core repository root.
+
 ```powershell
-node --test --test-concurrency=1 test/windows-platform.test.js
 & 'C:\path\to\python.exe' -B -m unittest discover -s packages/dot-bridge-platform -p test_windows.py -v
 node --test packages/dot-bridge-platform/test-node.mjs
 ```
+
+The QQ adapter owns `test/windows-platform.test.js`. Run
+`node --test --test-concurrency=1 test/windows-platform.test.js` from
+the dot-qq-bridge checkout after installing its locked dependencies.
+
+上面两项检查在 core 根目录运行。`test/windows-platform.test.js` 属于 QQ 渠道，需在对应仓库安装锁定依赖后运行。
 
 Run as the intended normal Windows user; an offline sandbox account may be unable
 to traverse that user's directory ancestors and must refuse access. The RMB16
